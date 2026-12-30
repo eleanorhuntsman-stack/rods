@@ -1,0 +1,389 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Infinite Canvas</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    overflow: hidden;
+    background: #f8f7f4;
+    font-family: Arial, sans-serif;
+    color: #222;
+}
+
+/* CANVAS VIEWPORT */
+
+#viewport {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    position: relative;
+    cursor: grab;
+    touch-action: none;
+}
+
+#viewport.dragging {
+    cursor: grabbing;
+}
+
+/* INFINITE CANVAS */
+
+#canvas {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+/* IMAGE CARDS */
+
+.card {
+    position: absolute;
+    overflow: hidden;
+    background: #e9e7e2;
+    border-radius: 3px;
+    transition: box-shadow 0.3s ease;
+    cursor: pointer;
+}
+
+.card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.5s ease;
+    pointer-events: none;
+    user-select: none;
+}
+
+.card:hover {
+    box-shadow: 0 12px 35px rgba(0,0,0,0.13);
+    z-index: 10;
+}
+
+.card:hover img {
+    transform: scale(1.04);
+}
+
+/* HEADER */
+
+.header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    padding: 25px 35px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 100;
+    pointer-events: none;
+}
+
+.header > * {
+    pointer-events: auto;
+}
+
+.logo {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -1px;
+}
+
+.header-right {
+    font-size: 13px;
+    color: #777;
+}
+
+/* ZOOM CONTROLS */
+
+.controls {
+    position: fixed;
+    bottom: 25px;
+    right: 25px;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: white;
+    padding: 7px;
+    border-radius: 8px;
+    box-shadow: 0 3px 20px rgba(0,0,0,0.08);
+}
+
+.controls button {
+    border: none;
+    background: transparent;
+    width: 35px;
+    height: 35px;
+    font-size: 20px;
+    cursor: pointer;
+    border-radius: 5px;
+}
+
+.controls button:hover {
+    background: #f0f0f0;
+}
+
+#zoomLevel {
+    font-size: 12px;
+    min-width: 45px;
+    text-align: center;
+    color: #666;
+}
+
+.reset {
+    font-size: 12px !important;
+    width: auto !important;
+    padding: 0 10px;
+}
+
+/* INSTRUCTIONS */
+
+.hint {
+    position: fixed;
+    bottom: 32px;
+    left: 30px;
+    color: #999;
+    font-size: 11px;
+    z-index: 100;
+    pointer-events: none;
+}
+
+@media(max-width: 600px) {
+    .header {
+        padding: 20px;
+    }
+
+    .hint {
+        display: none;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+    <div class="logo">your space.</div>
+    <div class="header-right">Explore freely ↗</div>
+</div>
+
+<div id="viewport">
+    <div id="canvas"></div>
+</div>
+
+<div class="hint">
+    DRAG TO EXPLORE · SCROLL TO ZOOM
+</div>
+
+<div class="controls">
+    <button id="zoomOut">−</button>
+    <span id="zoomLevel">100%</span>
+    <button id="zoomIn">+</button>
+    <button class="reset" id="reset">Reset</button>
+</div>
+
+<script>
+const viewport = document.getElementById("viewport");
+const canvas = document.getElementById("canvas");
+const zoomLevel = document.getElementById("zoomLevel");
+
+let scale = 1;
+let x = window.innerWidth / 2;
+let y = window.innerHeight / 2;
+
+let isDragging = false;
+let startX = 0;
+let startY = 0;
+
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 4;
+
+// SAMPLE IMAGES
+const images = [
+"https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=600",
+"https://images.unsplash.com/photo-1518837695005-2083093ee35b?w=600",
+"https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=600",
+"https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=600",
+"https://images.unsplash.com/photo-1472214103451-9374bd1c798e?w=600",
+"https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600",
+"https://images.unsplash.com/photo-1519681393784-d120267933ba?w=600",
+"https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=600",
+"https://images.unsplash.com/photo-1511497584788-876760111969?w=600",
+"https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=600",
+"https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=600",
+"https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600"
+];
+
+// CREATE CANVAS CONTENT
+function createCards() {
+    const spacing = 420;
+
+    for (let row = -5; row <= 5; row++) {
+        for (let col = -5; col <= 5; col++) {
+
+            // Leave some breathing room between images
+            if (Math.random() > 0.72) continue;
+
+            const card = document.createElement("div");
+            card.className = "card";
+
+            const width = 180 + Math.random() * 130;
+            const height = 180 + Math.random() * 170;
+
+            const offsetX = (Math.random() - 0.5) * 100;
+            const offsetY = (Math.random() - 0.5) * 100;
+
+            const posX = col * spacing + offsetX;
+            const posY = row * spacing + offsetY;
+
+            card.style.width = width + "px";
+            card.style.height = height + "px";
+            card.style.left = posX + "px";
+            card.style.top = posY + "px";
+
+            const img = document.createElement("img");
+            img.src = images[
+                Math.floor(Math.random() * images.length)
+            ];
+
+            img.loading = "lazy";
+            img.draggable = false;
+
+            card.appendChild(img);
+            canvas.appendChild(card);
+        }
+    }
+}
+
+createCards();
+
+// UPDATE CANVAS TRANSFORM
+function updateCanvas() {
+    canvas.style.transform =
+        `translate(${x}px, ${y}px) scale(${scale})`;
+
+    zoomLevel.textContent =
+        Math.round(scale * 100) + "%";
+}
+
+// ZOOM AROUND MOUSE POSITION
+function zoomAt(newScale, mouseX, mouseY) {
+    newScale = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, newScale)
+    );
+
+    const worldX = (mouseX - x) / scale;
+    const worldY = (mouseY - y) / scale;
+
+    x = mouseX - worldX * newScale;
+    y = mouseY - worldY * newScale;
+
+    scale = newScale;
+
+    updateCanvas();
+}
+
+// MOUSE WHEEL
+viewport.addEventListener("wheel", (e) => {
+    e.preventDefault();
+
+    if (e.ctrlKey || e.metaKey) {
+        const factor = Math.exp(-e.deltaY * 0.01);
+        zoomAt(
+            scale * factor,
+            e.clientX,
+            e.clientY
+        );
+    } else {
+        // Trackpad scrolling and mouse wheel movement
+        if (e.deltaMode === 1) {
+            x -= e.deltaX * 16;
+            y -= e.deltaY * 16;
+        } else {
+            x -= e.deltaX;
+            y -= e.deltaY;
+        }
+
+        updateCanvas();
+    }
+
+}, { passive: false });
+
+// DRAG TO PAN
+viewport.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".card")) return;
+
+    isDragging = true;
+
+    startX = e.clientX - x;
+    startY = e.clientY - y;
+
+    viewport.classList.add("dragging");
+    viewport.setPointerCapture(e.pointerId);
+});
+
+viewport.addEventListener("pointermove", (e) => {
+    if (!isDragging) return;
+
+    x = e.clientX - startX;
+    y = e.clientY - startY;
+
+    updateCanvas();
+});
+
+function stopDragging() {
+    isDragging = false;
+    viewport.classList.remove("dragging");
+}
+
+viewport.addEventListener("pointerup", stopDragging);
+viewport.addEventListener("pointercancel", stopDragging);
+viewport.addEventListener("lostpointercapture", stopDragging);
+
+// ZOOM BUTTONS
+document.getElementById("zoomIn").onclick = () => {
+    zoomAt(
+        scale * 1.2,
+        window.innerWidth / 2,
+        window.innerHeight / 2
+    );
+};
+
+document.getElementById("zoomOut").onclick = () => {
+    zoomAt(
+        scale / 1.2,
+        window.innerWidth / 2,
+        window.innerHeight / 2
+    );
+};
+
+// RESET VIEW
+document.getElementById("reset").onclick = () => {
+    scale = 1;
+    x = window.innerWidth / 2;
+    y = window.innerHeight / 2;
+    updateCanvas();
+};
+
+// INITIAL POSITION
+updateCanvas();
+
+</script>
+
+</body>
+</html>
